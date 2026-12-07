@@ -1,147 +1,72 @@
-// The match state: two squads of named players, the ball, the score, the clock,
-// possession, stamina, the crowd and the diagnosis the end screen shows.
-// No drawing and no browser in here; world.js advances it.
-import { BALL, FIELD, GOAL, MATCH_SECONDS, PITCH, PLAYER } from './config.js';
-import { CHAMPIONS, UNDERDOGS } from './players.js';
+// The match state: score, clock, phase, tactic, stats and the end-screen
+// diagnosis. The world owns the players and the ball; this module owns what
+// the scoreboard, the info strip and the full-time screen read.
 
-export const TEAM_HOME = 'home';
-export const TEAM_AWAY = 'away';
+export const LEAGUE_TABLE = [
+  ['UNDERDOGS FC', 12],
+  ['CHAMPIONS', 10],
+  ['HARBOUR UTD', 8],
+  ['RIVERSIDE', 7],
+];
 
-function makePlayer(def, team, pitchX, pitchY) {
+export const ONE_RULE = 'ONE RULE: OUTPLAY THE CHAMPIONS';
+
+export function createMatchState() {
   return {
-    name: def.name,
-    number: def.number,
-    role: def.role,
-    star: !!def.star,
-    team,
-    homeFx: def.fx,
-    homeFy: def.fy,
-    x: pitchX,
-    y: pitchY,
-    vx: 0,
-    vy: 0,
-    stamina: PLAYER.staminaMax,
-    tackleCd: 0,
-    shootCd: 0,
-  };
-}
-
-/** Where a player stands in the formation, in pitch coordinates. `attack` flips the
- *  formation for the away team (they defend the right goal and attack left). */
-export function formationSpot(def, attack) {
-  const fx = attack ? 1 - def.fx : def.fx;
-  return {
-    x: PITCH.x + fx * PITCH.width,
-    y: PITCH.y + def.fy * PITCH.height,
-  };
-}
-
-export function createMatch(random) {
-  const home = UNDERDOGS.map((d) => {
-    const s = formationSpot(d, false);
-    return makePlayer(d, TEAM_HOME, s.x, s.y);
-  });
-  const away = CHAMPIONS.map((d) => {
-    const s = formationSpot(d, true);
-    return makePlayer(d, TEAM_AWAY, s.x, s.y);
-  });
-  const state = {
-    home,
-    away,
-    ball: { x: FIELD.width / 2, y: PITCH.y + PITCH.height / 2, vx: 0, vy: 0, holder: null, holderTeam: null, trail: [] },
-    scoreHome: 0,
-    scoreAway: 0,
-    clock: MATCH_SECONDS,
-    elapsed: 0,
-    phase: 'play',
-    phaseT: 0,
-    goalMsg: '',
-    crowd: 0,
-    lastCause: 'Kick-off — shape the move, do not chase the ball.',
+    home: 0, // UNDERDOGS goals
+    away: 0, // CHAMPIONS goals
+    clock: 180, // seconds left, 3:00
+    half: '2ND HALF',
+    phase: 'play', // 'play' | 'over'
+    winner: -1, // -1 none, 0 home, 1 away, 2 draw
     tactic: 'PRESS',
-    selected: 9,
-    stats: { shotsHome: 0, shotsAway: 0, passesHome: 0, passesAway: 0, tacklesHome: 0, tacklesAway: 0, possHome: 0, possAway: 0 },
-    winner: null,
-    diagnosis: null,
-    random,
+    lastCause: 'KICKOFF',
+    selected: 9, // index into the players list (LUKMAN #9)
+    stats: { shotsH: 0, shotsA: 0, passesH: 0, passesA: 0, tacklesH: 0, tacklesA: 0 },
+    hammerGoals: 0,
+    lukmanGoals: 0,
+    lastShooter: -1, // player index credited if the next goal goes in
+    banner: '', // 'GOAL!' while bannerT > 0
+    bannerT: 0,
+    crowd: 0, // 0..1 excitement, spikes on goals
+    elapsed: 0, // total seconds simulated (drives the crowd bounce)
+    diagnosis: { title: '', cause: '', effect: '', fix: '' },
   };
-
-  function reset() {
-    for (const p of home) {
-      const s = formationSpot({ fx: p.homeFx, fy: p.homeFy }, false);
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.stamina = PLAYER.staminaMax;
-      p.tackleCd = 0;
-      p.shootCd = 0;
-    }
-    for (const p of away) {
-      const s = formationSpot({ fx: p.homeFx, fy: p.homeFy }, true);
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-      p.stamina = PLAYER.staminaMax;
-      p.tackleCd = 0;
-      p.shootCd = 0;
-    }
-    state.ball.x = FIELD.width / 2;
-    state.ball.y = PITCH.y + PITCH.height / 2;
-    state.ball.vx = 0;
-    state.ball.vy = 0;
-    state.ball.holder = null;
-    state.ball.holderTeam = null;
-    state.ball.trail.length = 0;
-    state.scoreHome = 0;
-    state.scoreAway = 0;
-    state.clock = MATCH_SECONDS;
-    state.elapsed = 0;
-    state.phase = 'play';
-    state.phaseT = 0;
-    state.goalMsg = '';
-    state.crowd = 0;
-    state.lastCause = 'Kick-off — shape the move, do not chase the ball.';
-    state.selected = 9;
-    state.stats = { shotsHome: 0, shotsAway: 0, passesHome: 0, passesAway: 0, tacklesHome: 0, tacklesAway: 0, possHome: 0, possAway: 0 };
-    state.winner = null;
-    state.diagnosis = null;
-  }
-
-  /** Back to formation for a kick-off after a goal; the conceding team restarts. */
-  function kickoff(concededTeam) {
-    for (const p of home) {
-      const s = formationSpot({ fx: p.homeFx, fy: p.homeFy }, false);
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-    }
-    for (const p of away) {
-      const s = formationSpot({ fx: p.homeFx, fy: p.homeFy }, true);
-      p.x = s.x;
-      p.y = s.y;
-      p.vx = 0;
-      p.vy = 0;
-    }
-    state.ball.x = FIELD.width / 2;
-    state.ball.y = PITCH.y + PITCH.height / 2;
-    state.ball.vx = 0;
-    state.ball.vy = 0;
-    state.ball.holder = null;
-    state.ball.holderTeam = null;
-    state.ball.trail.length = 0;
-    state.phase = 'play';
-    state.phaseT = 0;
-    state.goalMsg = '';
-    state.lastCause = concededTeam === TEAM_HOME
-      ? 'Conceded — win it back high and feed LUKMAN #9.'
-      : 'Scored — keep the shape, do not chase the ball.';
-  }
-
-  reset();
-  return { state, reset, kickoff };
 }
 
-export { GOAL, PITCH };
+/** "2:29" from 149 seconds left. */
+export function formatClock(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r < 10 ? '0' : ''}${r}`;
+}
+
+/** The full-time diagnosis: a numbered cause, its effect, and the fix. */
+export function computeDiagnosis(match) {
+  const h = match.home;
+  const a = match.away;
+  const s = match.stats;
+  if (match.winner === 0) {
+    return {
+      title: `UNDERDOGS WIN ${h}–${a}`,
+      cause: `CAUSE: LUKMAN #9 SCORED ${match.lukmanGoals} — PRESS FORCED ${s.tacklesH} TACKLES`,
+      effect: `EFFECT: YOU OUTSHOT CHAMPIONS ${s.shotsH}–${s.shotsA}`,
+      fix: 'FIX → KEEP PRESSING — SAME AGAIN NEXT MATCH',
+    };
+  }
+  if (match.winner === 1) {
+    return {
+      title: `CHAMPIONS WIN ${a}–${h}`,
+      cause: `CAUSE: HAMMER #9 SCORED ${match.hammerGoals} FROM CROSSES`,
+      effect: `EFFECT: CHAMPIONS OUTSHOT YOU ${s.shotsA}–${s.shotsH}`,
+      fix: 'FIX → MARK #9 TIGHT — DON\u2019T LET HIM TURN',
+    };
+  }
+  return {
+    title: `DRAW ${h}–${h}`,
+    cause: `CAUSE: BOTH SIDES SCORED ${h} — NEITHER BROKE THE OTHER DOWN`,
+    effect: `EFFECT: SHOTS LEVEL ${s.shotsH}–${s.shotsA}`,
+    fix: 'FIX → WIN THE SECOND BALL — PRESS HIGHER NEXT MATCH',
+  };
+}

@@ -1,79 +1,106 @@
-// Keyboard + mouse input. The game is played with keyboard and mouse: move with
-// WASD or arrows, Space to shoot (or tackle when defending), X or click to pass,
-// Shift to sprint, Tab to switch the controlled player. Actions are edge-triggered:
-// takeActions returns each press once.
+// Keyboard and pointer input. Held keys give a steering direction and the
+// sprint state; one-shot presses (shoot, pass, switch, tactics, pause,
+// confirm) are queued as bit flags and taken once by the loop, so a press
+// between two frames is never lost and never counted twice.
+
 export const ACTION_CONFIRM = 1;
 export const ACTION_PAUSE = 2;
-export const ACTION_TACTICS = 4;
+export const ACTION_SHOOT = 4;
+export const ACTION_PASS = 8;
+export const ACTION_SWITCH = 16;
+export const ACTION_TACTICS = 32;
 
-export function createInput(canvas) {
-  const keys = new Set();
-  let mouseX = 0;
-  let mouseY = 0;
-  let mousePass = false;
+const UP = new Set(['ArrowUp', 'KeyW']);
+const DOWN = new Set(['ArrowDown', 'KeyS']);
+const LEFT = new Set(['ArrowLeft', 'KeyA']);
+const RIGHT = new Set(['ArrowRight', 'KeyD']);
+const SPRINT = new Set(['ShiftLeft', 'ShiftRight']);
+const CONFIRM = new Set(['Enter']);
+const PAUSE = new Set(['KeyP', 'Escape']);
+const SHOOT = new Set(['Space']);
+const PASS = new Set(['KeyX']);
+const SWITCH = new Set(['Tab']);
+const TACTICS = new Set(['KeyT']);
+
+export function createInput(target) {
+  let up = false;
+  let down = false;
+  let left = false;
+  let right = false;
+  let sprint = false;
   let actions = 0;
+  let clickX = 0;
+  let clickY = 0;
+  let clicked = false;
 
-  function key(e) {
-    return e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  }
-
-  window.addEventListener('keydown', (e) => {
-    const k = key(e);
-    if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'tab'].includes(k)) e.preventDefault();
-    if (e.repeat) return;
-    keys.add(k);
-    if (k === ' ' || k === 'enter') actions |= ACTION_CONFIRM;
-    if (k === 'p' || k === 'escape') actions |= ACTION_PAUSE;
-    if (k === 't') actions |= ACTION_TACTICS;
+  window.addEventListener('keydown', (event) => {
+    if (UP.has(event.code)) up = true;
+    else if (DOWN.has(event.code)) down = true;
+    else if (LEFT.has(event.code)) left = true;
+    else if (RIGHT.has(event.code)) right = true;
+    else if (SPRINT.has(event.code)) sprint = true;
+    else if (CONFIRM.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_CONFIRM;
+    } else if (PAUSE.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PAUSE;
+    } else if (SHOOT.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_SHOOT;
+    } else if (PASS.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_PASS;
+    } else if (SWITCH.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_SWITCH;
+    } else if (TACTICS.has(event.code)) {
+      if (!event.repeat) actions |= ACTION_TACTICS;
+    } else return;
+    event.preventDefault();
   });
-  window.addEventListener('keyup', (e) => keys.delete(key(e)));
-  window.addEventListener('blur', () => keys.clear());
-  canvas.addEventListener('mousemove', (e) => {
-    const r = canvas.getBoundingClientRect();
-    mouseX = ((e.clientX - r.left) / r.width) * 768;
-    mouseY = ((e.clientY - r.top) / r.height) * 480;
+  window.addEventListener('keyup', (event) => {
+    if (UP.has(event.code)) up = false;
+    else if (DOWN.has(event.code)) down = false;
+    else if (LEFT.has(event.code)) left = false;
+    else if (RIGHT.has(event.code)) right = false;
+    else if (SPRINT.has(event.code)) sprint = false;
   });
-  canvas.addEventListener('mousedown', (e) => {
-    if (e.button === 0) mousePass = true;
+  // A key released while the tab is hidden never sends keyup: let go on blur.
+  window.addEventListener('blur', () => {
+    up = false;
+    down = false;
+    left = false;
+    right = false;
+    sprint = false;
+  });
+  // A click is a pass toward the click point (and confirms on menu screens).
+  target.addEventListener('pointerdown', (event) => {
+    const rect = target.getBoundingClientRect();
+    clickX = event.clientX - rect.left;
+    clickY = event.clientY - rect.top;
+    clicked = true;
+    actions |= ACTION_CONFIRM;
   });
 
-  /** The movement vector (-1..1 each axis) and whether sprint is held. */
-  function direction() {
-    let dx = 0;
-    let dy = 0;
-    if (keys.has('a') || keys.has('arrowleft')) dx -= 1;
-    if (keys.has('d') || keys.has('arrowright')) dx += 1;
-    if (keys.has('w') || keys.has('arrowup')) dy -= 1;
-    if (keys.has('s') || keys.has('arrowdown')) dy += 1;
-    const len = Math.hypot(dx, dy);
-    if (len > 1) {
-      dx /= len;
-      dy /= len;
-    }
-    return { dx, dy, sprint: keys.has('shift') };
-  }
-
-  /** The one-frame actions for the controlled player. */
-  function takePlayerActions() {
-    const out = {
-      pass: keys.has('x') || mousePass,
-      shoot: keys.has(' '),
-      tackle: keys.has(' '),
-      switch: keys.has('tab'),
-    };
-    // consume the edge-triggered ones so a held key does not repeat them
-    keys.delete('x');
-    keys.delete(' ');
-    keys.delete('tab');
-    mousePass = false;
-    return out;
-  }
-
-  function takeActions() {
-    const a = actions;
-    actions = 0;
-    return a;
-  }
-
-  return { direction, takePlayerActions, takeActions, mouse: () => ({ x: mouseX, y: mouseY }) };
+  return {
+    /** Steering direction, normalised, from the held movement keys. */
+    direction() {
+      const x = (right ? 1 : 0) - (left ? 1 : 0);
+      const y = (down ? 1 : 0) - (up ? 1 : 0);
+      if (x === 0 && y === 0) return { x: 0, y: 0 };
+      const len = Math.hypot(x, y);
+      return { x: x / len, y: y / len };
+    },
+    sprinting() {
+      return sprint;
+    },
+    /** The one-shot presses since the last call, as ACTION_* flags. */
+    takeActions() {
+      const taken = actions;
+      actions = 0;
+      return taken;
+    },
+    /** The last click point in canvas pixels, and whether one happened. */
+    takeClick() {
+      const point = clicked ? { x: clickX, y: clickY } : null;
+      clicked = false;
+      return point;
+    },
+  };
 }

@@ -1,52 +1,81 @@
-// The two squads. Every player has a name, a shirt number and a home spot in the
-// 4-4-2 formation (fractions of the pitch, measured from the team's own goal).
-// Underdogs (red) defend the left goal and attack right; Champions (blue) the reverse.
-// THE HAMMER #9 is the Champions' star striker: bigger, faster, and the named threat.
+// The two squads: every player named, numbered and placed in a 4-4-2.
+// Formation spots are fractions from the team's own goal (x) and the pitch
+// top (y); createTeams turns them into pixel positions for the play area.
+import { PLAY, PLAYER } from './config.js';
 
-export const UNDERDOGS = [
-  { name: 'BUDI', number: 1, role: 'GK', fx: 0.06, fy: 0.50 },
-  { name: 'AGUS', number: 2, role: 'DEF', fx: 0.16, fy: 0.18 },
-  { name: 'DEDI', number: 3, role: 'DEF', fx: 0.16, fy: 0.40 },
-  { name: 'EKO', number: 4, role: 'DEF', fx: 0.16, fy: 0.60 },
-  { name: 'FAJAR', number: 5, role: 'DEF', fx: 0.16, fy: 0.82 },
-  { name: 'GILANG', number: 6, role: 'MID', fx: 0.38, fy: 0.18 },
-  { name: 'HADI', number: 7, role: 'MID', fx: 0.38, fy: 0.40 },
-  { name: 'IRFAN', number: 8, role: 'MID', fx: 0.38, fy: 0.60 },
-  { name: 'JOKO', number: 10, role: 'MID', fx: 0.38, fy: 0.82 },
-  { name: 'LUKMAN', number: 9, role: 'FWD', fx: 0.62, fy: 0.36 },
-  { name: 'KURNIA', number: 11, role: 'FWD', fx: 0.62, fy: 0.64 },
+// [name, number, role, x-fraction from own goal, y-fraction from pitch top]
+const HOME_ROSTER = [
+  ['BUDI', 1, 'GK', 0.05, 0.50],
+  ['AGUS', 2, 'DEF', 0.20, 0.16],
+  ['DEDI', 3, 'DEF', 0.20, 0.38],
+  ['EKO', 4, 'DEF', 0.20, 0.62],
+  ['FAJAR', 5, 'DEF', 0.20, 0.84],
+  ['GILANG', 6, 'MID', 0.44, 0.16],
+  ['HADI', 7, 'MID', 0.44, 0.38],
+  ['IRFAN', 8, 'MID', 0.44, 0.62],
+  ['JOKO', 10, 'MID', 0.44, 0.84],
+  ['LUKMAN', 9, 'FWD', 0.66, 0.34],
+  ['KURNIA', 11, 'FWD', 0.66, 0.66],
 ];
 
-export const CHAMPIONS = [
-  { name: 'SATRIA', number: 1, role: 'GK', fx: 0.06, fy: 0.50 },
-  { name: 'BIMA', number: 2, role: 'DEF', fx: 0.16, fy: 0.18 },
-  { name: 'CAKRA', number: 3, role: 'DEF', fx: 0.16, fy: 0.40 },
-  { name: 'DIMAS', number: 4, role: 'DEF', fx: 0.16, fy: 0.60 },
-  { name: 'ERLANGGA', number: 5, role: 'DEF', fx: 0.16, fy: 0.82 },
-  { name: 'FAJAR', number: 6, role: 'MID', fx: 0.38, fy: 0.18 },
-  { name: 'GUNTUR', number: 7, role: 'MID', fx: 0.38, fy: 0.40 },
-  { name: 'HENDRA', number: 8, role: 'MID', fx: 0.38, fy: 0.60 },
-  { name: 'IRFAN', number: 10, role: 'MID', fx: 0.38, fy: 0.82 },
-  { name: 'JOKO', number: 11, role: 'FWD', fx: 0.62, fy: 0.64 },
-  { name: 'THE HAMMER', number: 9, role: 'FWD', fx: 0.62, fy: 0.36, star: true },
+const AWAY_ROSTER = [
+  ['SATRIA', 1, 'GK', 0.05, 0.50],
+  ['BIMA', 2, 'DEF', 0.20, 0.16],
+  ['CAKRA', 3, 'DEF', 0.20, 0.38],
+  ['DIMAS', 4, 'DEF', 0.20, 0.62],
+  ['ERLANGGA', 5, 'DEF', 0.20, 0.84],
+  ['FAJAR', 6, 'MID', 0.44, 0.16],
+  ['GUNTUR', 7, 'MID', 0.44, 0.38],
+  ['HENDRA', 8, 'MID', 0.44, 0.62],
+  ['IRFAN', 10, 'MID', 0.44, 0.84],
+  ['JOKO', 11, 'FWD', 0.66, 0.34],
+  ['THE HAMMER', 9, 'FWD', 0.66, 0.66],
 ];
 
-/** The three tactics the tactics board offers; each shifts the whole team's shape. */
-export const TACTICS = [
-  { id: 'PRESS', label: 'PRESS', line: 'Win it high — 2 press the carrier' },
-  { id: 'COUNTER', label: 'COUNTER', line: 'Sit deep, spring LUKMAN #9' },
-  { id: 'PARK', label: 'PARK THE BUS', line: 'Everyone behind the ball' },
-];
+export const HAMMER_NAME = 'THE HAMMER';
+export const LUKMAN_NAME = 'LUKMAN';
 
-/** The 16-team cup the scope tiles count. */
-export const CUP = {
-  teams: 16,
-  stadiums: 8,
-  cup: 1,
-  table: [
-    { team: 'CHAMPIONS', p: 5, w: 4, d: 1, l: 0, pts: 13 },
-    { team: 'UNDERDOGS FC', p: 5, w: 3, d: 1, l: 1, pts: 10 },
-    { team: 'RIVERSIDE', p: 5, w: 3, d: 0, l: 2, pts: 9 },
-    { team: 'HARBOUR UTD', p: 5, w: 2, d: 2, l: 1, pts: 8 },
-  ],
-};
+function buildTeam(roster, team, attackRight) {
+  const width = PLAY.right - PLAY.left;
+  const height = PLAY.bottom - PLAY.top;
+  return roster.map(([name, num, role, fx, fy]) => {
+    const x = attackRight
+      ? PLAY.left + fx * width
+      : PLAY.right - fx * width;
+    const y = PLAY.top + fy * height;
+    const isHammer = name === HAMMER_NAME;
+    return {
+      team,
+      name,
+      num,
+      role,
+      homeX: x,
+      homeY: y,
+      x,
+      y,
+      faceX: attackRight ? 1 : -1,
+      faceY: 0,
+      radius: role === 'GK' ? PLAYER.gkRadius : isHammer ? PLAYER.hammerRadius : PLAYER.radius,
+      speed: isHammer ? PLAYER.hammerSpeed : role === 'GK' ? PLAYER.gkSpeed : PLAYER.speed,
+      stamina: 100,
+      hasBall: false,
+      stun: 0,
+      tackleTimer: 0,
+      shootTimer: 0,
+      isHammer,
+    };
+  });
+}
+
+/** Both teams, home (UNDERDOGS, red, attack right) first, away second. */
+export function createTeams() {
+  return [...buildTeam(HOME_ROSTER, 0, true), ...buildTeam(AWAY_ROSTER, 1, false)];
+}
+
+/** The index of the named player inside the flat 22-player list. */
+export function findPlayer(players, name) {
+  for (let i = 0; i < players.length; i += 1) {
+    if (players[i].name === name) return i;
+  }
+  return -1;
+}
